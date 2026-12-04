@@ -29,3 +29,54 @@ def test_format_bar_label():
     assert format_bar_label(1.0) == "1"
     assert format_bar_label(0.35) == "0.35"
     assert format_bar_label(0.004) == "<0.01"
+
+
+def test_details_draw_includes_app_version():
+    from datetime import date
+
+    from fishcoin import APP_VERSION
+    from fishcoin.domain.ledger import Ledger
+    from fishcoin.domain.meter import Status
+    from fishcoin.domain.settings import Settings
+    from fishcoin.ui.details import DetailsWindow, Snapshot
+
+    texts: list[tuple[float, float, str]] = []
+
+    class FakeCanvas:
+        def delete(self, *args):
+            pass
+
+        def create_polygon(self, *args, **kw):
+            pass
+
+        def create_rectangle(self, *args, **kw):
+            pass
+
+        def create_oval(self, *args, **kw):
+            pass
+
+        def create_line(self, *args, **kw):
+            pass
+
+        def create_text(self, x, y, *, text="", **kw):
+            texts.append((x, y, text))
+
+    class FakeFont:
+        def measure(self, text):
+            return len(text) * 8
+
+    win = DetailsWindow.__new__(DetailsWindow)
+    win.k = 1.0
+    win.canvas = FakeCanvas()
+    win.f = {k: FakeFont() for k in ("small", "body", "title", "hero", "stat", "bar")}
+
+    lg = Ledger()
+    today = date(2026, 4, 15)
+    lg.add(today, 123.45)
+    win._draw(Snapshot(today=today, status=Status.ACTIVE, settings=Settings(), ledger=lg))
+
+    ver_items = [(x, y, t) for x, y, t in texts if t == APP_VERSION]
+    assert len(ver_items) == 1
+    x, y, _ = ver_items[0]
+    assert 0 < x < DetailsWindow.W
+    assert 0 < y < DetailsWindow.H
