@@ -44,6 +44,7 @@ def test_settings_roundtrip_and_defaults_for_missing_keys():
     ({"lunch_start": "14:00", "lunch_end": "12:00"}, "午休开始必须早于"),
     ({"work_end": "13:00"}, "午休结束"),
     ({"lunch_start": "08:00"}, "上班"),
+    ({"idle_grace_min": -1}, "空闲带薪上限"),
     ({"weekend_multiplier": "abc"}, "不是数字"),
 ])
 def test_settings_validation(patch, msg):
@@ -141,6 +142,72 @@ def test_unknown_lock_falls_back_to_idle():
     m = Meter(S, Ledger())
     assert run(m, MON, 10, 0, 10, idle=10, locked=None) is Status.UNKNOWN_EARNING
     assert run(m, MON, 10, 1, 10, idle=0, locked=None, mono0=2000) is Status.ACTIVE
+
+
+def test_unlocked_idle_caps_at_one_hour():
+    """未锁屏但长时间无人操作，超过空闲带薪上限（默认 1 小时）后停止计费。"""
+    m = Meter(S, Ledger())
+    idle_cap = int(S.idle_grace_s)
+    assert idle_cap == 3600
+    start = at(MON, 10, 0)
+    # 0s..idle_cap：从阈值开始计费；超过 1 小时后进入 LOCK_OVER 不再计费
+    for i in range(idle_cap + 600 + 1):
+        status = m.tick(Sample(now=start + timedelta(seconds=i), mono=1000.0 + i, idle_s=float(i), locked=False))
+    assert status is Status.LOCK_OVER
+    expected_s = idle_cap - int(S.idle_threshold_s) + 1
+    assert m.ledger.get(MON).money == pytest.approx(S.base_rate * expected_s)
+
+
+@pytest.mark.parametrize("locked", [False, None, True])
+def test_unattended_sunday_earns_nothing(locked):
+    """周日人不在（前一天起已连续无操作超过 1 小时），无论锁屏/未锁屏/未知，全天都不应计费。"""
+    sun = date(2026, 4, 19)
+    m = Meter(S, Ledger())
+    # 模拟上午 09:00 与下午 14:00 各采样若干分钟，idle_s 均已远超 1 小时
+    assert run(m, sun, 9, 0, 120, idle=36000.0, locked=locked, mono0=1000.0) is Status.LOCK_OVER
+    assert run(m, sun, 14, 0, 120, idle=54000.0, locked=locked, mono0=19000.0) is Status.LOCK_OVER
+    assert m.ledger.get(sun).money == 0.0
+
+
+def test_unknown_lock_caps_at_one_hour():
+    m = Meter(S, Ledger())
+    assert run(m, MON, 10, 0, 10, idle=S.idle_grace_s, locked=None) is Status.UNKNOWN_EARNING
+    assert run(m, MON, 10, 1, 60, idle=S.idle_grace_s + 1, locked=None, mono0=2000.0) is Status.LOCK_OVER
+
+
+def test_transient_unknown_does_not_reset_lock_timer():
+    """锁屏期间偶发查询返回 None，不应清空已累计的锁屏计时（仍按 30 分钟止损）。"""
+    m = Meter(S, Ledger())
+    run(m, MON, 10, 0, 1200, idle=10, locked=True, mono0=1000.0)  # 锁屏 20min
+    run(m, MON, 10, 20, 5, idle=10, locked=None, mono0=2201.0)  # 短暂未知 5s
+    assert run(m, MON, 10, 20, 900, idle=10, locked=True, mono0=2207.0) is Status.LOCK_OVER
+
+
+def test_lock_keeps_30min_and_total_no_input_caps_at_one_hour():
+    """锁屏保留 30 分钟独立上限；先空闲 50 分钟再自动锁屏，连续无操作满 1 小时也停止计费。"""
+    m = Meter(S, Ledger())
+    start = at(MON, 9, 0)
+    for i in range(3000):  # 0..2999s（50min）未锁屏空闲
+        m.tick(Sample(now=start + timedelta(seconds=i), mono=1000.0 + i, idle_s=float(i), locked=False))
+    for i in range(3000, 4200):  # 50min 起锁屏，满 60min（3600s）即超总上限
+        status = m.tick(Sample(now=start + timedelta(seconds=i), mono=1000.0 + i, idle_s=float(i), locked=True))
+    assert status is Status.LOCK_OVER
+    expected_s = int(S.idle_grace_s) - int(S.idle_threshold_s) + 1
+    assert m.ledger.get(MON).money == pytest.approx(S.base_rate * expected_s)
+
+
+def test_zero_grace_caps_respect_each_limit():
+    s_no_lock = Settings(lock_grace_min=0.0, idle_grace_min=60.0)
+    m = Meter(s_no_lock, Ledger())
+    assert run(m, MON, 10, 0, 60, idle=0.0, locked=True) is Status.LOCK_OVER
+    assert m.ledger.get(MON).money == 0.0
+    assert run(m, MON, 10, 2, 10, idle=10.0, locked=False, mono0=2000.0) is Status.IDLE_EARNING
+
+    s_no_idle = Settings(lock_grace_min=30.0, idle_grace_min=0.0)
+    m2 = Meter(s_no_idle, Ledger())
+    assert run(m2, MON, 10, 0, 60, idle=10.0, locked=False) is Status.LOCK_OVER
+    assert m2.ledger.get(MON).money == 0.0
+    assert run(m2, MON, 10, 2, 10, idle=0.0, locked=True, mono0=2000.0) is Status.LOCK_EARNING
 
 
 def test_weekend_multiplier_applies():

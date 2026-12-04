@@ -18,7 +18,7 @@ class Status(Enum):
     ACTIVE = "active"  # 工作时段，正在操作电脑
     IDLE_EARNING = "idle_earning"  # 工作时段，空闲摸鱼
     LOCK_EARNING = "lock_earning"  # 锁屏，带薪时长内
-    LOCK_OVER = "lock_over"  # 锁屏，超出带薪时长
+    LOCK_OVER = "lock_over"  # 锁屏或连续无操作超出带薪时长
     UNKNOWN_EARNING = "unknown_earning"  # 锁屏状态未知，按空闲计费
 
     @property
@@ -56,11 +56,11 @@ class Meter:
         dt = 0.0 if self._last_mono is None else min(max(s.mono - self._last_mono, 0.0), MAX_DELTA_S)
         self._last_mono = s.mono
 
-        # 锁屏计时只跟随真实锁屏会话，跨时段、跨天都不重置
+        # 锁屏计时只跟随真实锁屏会话，跨时段、跨天都不重置；短暂未知不清空计时
         if s.locked is True:
             if self._lock_since is None:
                 self._lock_since = s.mono
-        else:
+        elif s.locked is False:
             self._lock_since = None
 
         phase = phase_at(self.settings, s.now)
@@ -82,9 +82,17 @@ class Meter:
             return Status.LUNCH
         if phase is Phase.OFF_WORK:
             return Status.OFF_WORK
+        lock_grace = self.settings.lock_grace_s
+        idle_grace = self.settings.idle_grace_s
         if s.locked is True:
-            within = self.locked_for(s.mono) <= self.settings.lock_grace_s
-            return Status.LOCK_EARNING if within else Status.LOCK_OVER
+            over = (
+                lock_grace <= 0
+                or self.locked_for(s.mono) > lock_grace
+                or s.idle_s > max(lock_grace, idle_grace)
+            )
+            return Status.LOCK_OVER if over else Status.LOCK_EARNING
         if s.idle_s < self.settings.idle_threshold_s:
             return Status.ACTIVE
+        if idle_grace <= 0 or s.idle_s > idle_grace:
+            return Status.LOCK_OVER
         return Status.IDLE_EARNING if s.locked is False else Status.UNKNOWN_EARNING

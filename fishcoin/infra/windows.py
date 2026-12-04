@@ -54,6 +54,7 @@ def idle_seconds() -> float:
 # ---------- 锁屏（WTS 会话状态） ----------
 
 WTSSessionInfoEx = 25
+WTSActive = 0
 WTS_SESSIONSTATE_LOCK = 0
 WTS_SESSIONSTATE_UNLOCK = 1
 
@@ -113,6 +114,16 @@ def query_session_info() -> WTSINFOEX_LEVEL1_W:
         wtsapi32.WTSFreeMemory(buf)
 
 
+def interpret_session_lock(session_state: int, session_flags: int) -> bool | None:
+    """将 WTSINFOEX_LEVEL1 的连接状态与会话标志转换为锁屏/离开状态。
+
+    会话非 WTSActive（如远程桌面断开、切换用户、退出到锁屏）视为离开（True）。
+    """
+    if session_state != WTSActive:
+        return True
+    return {WTS_SESSIONSTATE_LOCK: True, WTS_SESSIONSTATE_UNLOCK: False}.get(session_flags)
+
+
 class LockProbe:
     """查询当前会话是否锁屏。结果短暂缓存，避免每 100ms 发一次 RPC。"""
 
@@ -128,8 +139,13 @@ class LockProbe:
             return self._value
         self._at = now
         try:
-            flags = query_session_info().SessionFlags
-            self._value = {WTS_SESSIONSTATE_LOCK: True, WTS_SESSIONSTATE_UNLOCK: False}.get(flags)
+            info = query_session_info()
+            value = interpret_session_lock(info.SessionState, info.SessionFlags)
+            if value is None and not self._warned:
+                log.warning("锁屏状态未知：SessionState=%s SessionFlags=%s",
+                            info.SessionState, info.SessionFlags)
+                self._warned = True
+            self._value = value
         except Exception:
             if not self._warned:
                 log.exception("锁屏状态查询失败，按未知处理")

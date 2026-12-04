@@ -42,8 +42,39 @@ def round_rect(c: tk.Canvas, x0, y0, x1, y1, r, **kw):
     return c.create_polygon(pts, smooth=True, **kw)
 
 
+def top_round_rect(c: tk.Canvas, x0, y0, x1, y1, r, **kw):
+    """顶部圆角、底部齐平的柱形，保证极矮柱子严格贴合基线且不溢出轨道。"""
+    h = y1 - y0
+    r = max(0.0, min(r, (x1 - x0) / 2, h))
+    if r <= 0.5:
+        return c.create_rectangle(x0, y0, x1, y1, **kw)
+    pts = [
+        x0, y1, x0, y1,
+        x0, y0 + r, x0, y0, x0 + r, y0,
+        x1 - r, y0, x1, y0, x1, y0 + r,
+        x1, y1, x1, y1,
+    ]
+    return c.create_polygon(pts, smooth=True, **kw)
+
+
+def bar_height(value: float, max_value: float, max_height: float, min_height: float = 2.0) -> float:
+    """按数值严格成正比计算柱高；正值保底 min_height 以保持可见。"""
+    if value <= 0 or max_value <= 0 or max_height <= 0:
+        return 0.0
+    floor = min(min_height, max_height)
+    return min(max_height, max(floor, max_height * value / max_value))
+
+
+def format_bar_label(value: float) -> str:
+    if value >= 1:
+        return f"{value:,.0f}"
+    if value >= 0.01:
+        return f"{value:.2f}"
+    return "<0.01"
+
+
 class DetailsWindow:
-    W, H = 440, 392
+    W, H = 440, 432
     M = 16
 
     def __init__(self, root: tk.Tk, fonts: theme.Fonts, snapshot: Callable[[], Snapshot], icon: str | None):
@@ -144,17 +175,18 @@ class DetailsWindow:
         max_v = max((r.money for _, r in recent), default=0.0)
         slot = (W - 2 * M - p(24)) / 7
         bar_w = min(p(26), slot * 0.5)
+        bar_r = p(8)
         for i, (d, r) in enumerate(recent):
             cx = M + p(12) + slot * (i + 0.5)
             is_today = d == today
             weekend = is_weekend(d)
-            # 轨道 + 柱
-            round_rect(c, cx - bar_w / 2, top, cx + bar_w / 2, base, bar_w / 2, fill=theme.TRACK, outline="")
-            if r.money > 0 and max_v > 0:
-                h = max(bar_w, (base - top) * r.money / max_v)
+            # 轨道 + 柱（底部齐平基线，高度严格与数值成正比）
+            top_round_rect(c, cx - bar_w / 2, top, cx + bar_w / 2, base, bar_r, fill=theme.TRACK, outline="")
+            h = bar_height(r.money, max_v, base - top, min_height=p(2))
+            if h > 0:
                 color = theme.ACCENT if is_today else ("#FDBA74" if weekend else "#BFD3FB")
-                round_rect(c, cx - bar_w / 2, base - h, cx + bar_w / 2, base, bar_w / 2, fill=color, outline="")
-                c.create_text(cx, base - h - p(9), text=f"{r.money:,.0f}", font=f["bar"],
+                top_round_rect(c, cx - bar_w / 2, base - h, cx + bar_w / 2, base, bar_r, fill=color, outline="")
+                c.create_text(cx, base - h - p(9), text=format_bar_label(r.money), font=f["bar"],
                               fill=theme.TEXT if is_today else theme.MUTED)
             # 日期与星期
             wd_color = theme.WEEKEND if weekend else (theme.TEXT if is_today else theme.MUTED)
@@ -165,6 +197,7 @@ class DetailsWindow:
                 hl = r.last_after_work == latest
                 c.create_text(cx, base + p(43), text=r.last_after_work, font=f["small"],
                               fill=theme.ACCENT if hl else theme.SUBTLE)
+        c.create_line(M + p(12), base, W - M - p(12), base, fill=theme.BORDER)
 
     def _chip(self, right: float, cy: float, status: Status):
         c, p = self.canvas, self._px

@@ -21,6 +21,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
     ("摸鱼规则", [
         ("idle_threshold_s", "空闲多久算摸鱼", "秒"),
         ("lock_grace_min", "锁屏带薪时长", "分钟"),
+        ("idle_grace_min", "空闲带薪上限", "分钟"),
         ("weekend_multiplier", "周末倍率", "倍"),
     ]),
 ]
