@@ -9,15 +9,15 @@
 
 ## 技术路径
 - 分层：`domain`（无 tkinter/ctypes，时间注入，pytest 覆盖）→ `infra`（存储、Windows API）→ `ui` → `app.py` 组装。
-- 计费：`Meter.tick(Sample)` 每 100ms 一次；单 tick 最多计 1 秒，防休眠/断点跳变；计费与窗口是否可见无关。
-- 锁屏：`WTSQuerySessionInformation(WTSSessionInfoEx).SessionFlags` 判定，0.5s 缓存；查询失败按“未知”回退为空闲计费。锁屏计时跟随真实锁屏会话，跨午休/跨天不重置。
+- 计费：`Meter.tick(Sample)` 每 100ms 一次；单 tick 最多计 1 秒，防休眠/断点跳变；计费与窗口是否可见无关。锁屏保留带薪上限（默认 30 分钟），未锁屏连续无操作及锁屏未知状态新增带薪上限（默认 60 分钟），防止无人值守整天计费。
+- 锁屏：`WTSQuerySessionInformation(WTSSessionInfoEx)` 判定，0.5s 缓存；`SessionState != WTSActive`（如远程桌面断开/切换用户）直接视为离开，`SessionFlags` 未知或查询失败时记日志并受空闲上限约束。锁屏计时跟随真实锁屏会话，跨午休/跨天及短暂未知均不重置。
 - 账本：`ledger.json` 按日期一条记录（money、last_after_work），今天的收入即当天记录，无“日结”快照。
 - 配置：`Settings` 不可变 dataclass，缺字段取默认，校验失败视为首次启动并备份损坏文件。上班时间固定 09:00（内部字段，UI 不暴露）。
 - 开机自启：注册表 `HKCU\...\Run` 是唯一事实来源，不在 settings 中冗余保存。
 - 单实例：命名互斥锁 `Local\FishTouchingCoin.SingleInstance`，进程退出由系统回收。
 - 悬浮窗：overrideredirect + DWM 圆角（Win11），无描边（`DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`），平时暗灰数字、0.62 透明度；悬停满 3 秒才展开，移开立即收起，拖动中不展开；按“全 0”模板测宽避免抖动；右下角锚定。
 - 悬浮窗被系统最小化（Win+D/Win+M）时转为隐藏，只留托盘，不产生桌面左下角的最小化标题条。
-- 统计/配置窗口创建后先 withdraw，布局完成并居中后再显示（`ui/windowing.present`），避免先在左上角闪现。
+- 统计/配置窗口创建后先 withdraw，布局完成并居中后再显示（`ui/windowing.present`），避免先在左上角闪现；近 7 天柱状图采用顶部圆角、底部齐平基线，柱高严格与数值成正比（仅保底 2px 可见）。
 - 右键菜单：自绘 Toplevel，失焦即关，替代 `tk.Menu` 以规避其 grab/焦点问题。
 - 托盘：pystray 常驻独立线程，菜单事件经 `queue` 交回 Tk 主线程；提示文案保持中性。
 - 主循环 try/finally 保证持续调度；Tk 回调异常与运行日志写入 `app.log`。
@@ -33,6 +33,7 @@
 - v0.7.0 refactor/bugfix/feature: 第一性原理重构为 domain/infra/ui 分层并补齐单测；修复锁屏检测（旧方案永不返回锁屏，带薪上限从未生效）；计费与窗口可见性解耦；新数据格式且不兼容旧文件；仅支持 Windows；悬浮窗低调化、自绘菜单、统计与配置页重设计；修复主循环异常断链、托盘跨线程调用 Tk、打包缺托盘图标、日结快照过期。
 - v0.7.1 bugfix: 系统最小化悬浮窗时改为隐藏到托盘，不再残留最小化标题条；统计/配置窗口居中后再显示，修复先在左上角闪现。
 - v0.7.2 refactor: 悬浮窗去掉描边；悬停满 3 秒才展开详情，鼠标路过不再闪出信息。
+- v0.7.3 bugfix: 修复详情页近 7 天柱状图因胶囊最小高度保底导致柱高与数值不成正比；保留锁屏 30 分钟带薪上限，为未锁屏连续无操作及锁屏未知态增加 1 小时带薪上限，并将 WTS 非活跃会话（如远程桌面断开）视为锁屏离开，修复无人值守整天计费问题。
 
 ## 理想规划
 - 进军 Web3，成为摸鱼界的代币；当前实现的只是最适合落地的一个小功能。

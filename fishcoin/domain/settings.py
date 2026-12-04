@@ -29,6 +29,7 @@ class Settings:
     lunch_end: time = time(14, 0)
     idle_threshold_s: float = 3.0
     lock_grace_min: float = 30.0
+    idle_grace_min: float = 60.0
     weekend_multiplier: float = 2.0
 
     @property
@@ -39,6 +40,10 @@ class Settings:
     @property
     def lock_grace_s(self) -> float:
         return self.lock_grace_min * 60
+
+    @property
+    def idle_grace_s(self) -> float:
+        return self.idle_grace_min * 60
 
     def validate(self) -> "Settings":
         if self.monthly_salary <= 0:
@@ -51,6 +56,8 @@ class Settings:
             raise ValueError("摸鱼判定阈值不能为负")
         if self.lock_grace_min < 0:
             raise ValueError("锁屏带薪时长不能为负")
+        if self.idle_grace_min < 0:
+            raise ValueError("空闲带薪上限不能为负")
         if self.weekend_multiplier <= 0:
             raise ValueError("周末倍率必须大于 0")
         if not (self.work_start <= self.lunch_start):

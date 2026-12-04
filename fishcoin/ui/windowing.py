@@ -1,7 +1,5 @@
 import tkinter as tk
 
-from ..infra import windows
-
 
 def present(win: tk.Toplevel, width: int | None = None, height: int | None = None, caption: str | None = None):
     """居中后再显示。调用方须在创建后立即 withdraw()，否则 Tk 会先在默认位置（左上）映射一次再跳到中央。"""
@@ -12,6 +10,7 @@ def present(win: tk.Toplevel, width: int | None = None, height: int | None = Non
     win.geometry(f"{w}x{h}+{(sw - w) // 2}+{int((sh - h) / 2.4)}")
     win.deiconify()
     if caption:
+        from ..infra import windows
         windows.set_caption_color(win, caption)
     win.lift()
     win.focus_force()
