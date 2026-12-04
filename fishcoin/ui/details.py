@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from .. import APP_VERSION
 from ..domain.ledger import Ledger
 from ..domain.meter import Status
 from ..domain.schedule import is_weekend, rate_on
@@ -74,8 +75,9 @@ def format_bar_label(value: float) -> str:
 
 
 class DetailsWindow:
-    W, H = 440, 432
+    W, H = 440, 446
     M = 16
+    FOOTER_H = 14
 
     def __init__(self, root: tk.Tk, fonts: theme.Fonts, snapshot: Callable[[], Snapshot], icon: str | None):
         self.snapshot = snapshot
@@ -163,7 +165,7 @@ class DetailsWindow:
             c.create_text(x0 + p(12), sy0 + p(42), text=value, font=f["stat"], fill=theme.TEXT, anchor="w")
 
         # 近 7 天柱状图
-        cy0, cy1 = sy1 + p(12), p(self.H) - M
+        cy0, cy1 = sy1 + p(12), p(self.H) - M - p(self.FOOTER_H)
         self._card(M, cy0, W - M, cy1)
         c.create_text(M + p(16), cy0 + p(20), text="近 7 天", font=f["title"], fill=theme.TEXT, anchor="w")
         latest = max((r.last_after_work for _, r in recent if r.last_after_work), default=None)
@@ -198,6 +200,10 @@ class DetailsWindow:
                 c.create_text(cx, base + p(43), text=r.last_after_work, font=f["small"],
                               fill=theme.ACCENT if hl else theme.SUBTLE)
         c.create_line(M + p(12), base, W - M - p(12), base, fill=theme.BORDER)
+
+        # 底部版本号
+        c.create_text(W - M - p(4), cy1 + p(15), text=APP_VERSION, font=f["small"],
+                      fill=theme.SUBTLE, anchor="e")
 
     def _chip(self, right: float, cy: float, status: Status):
         c, p = self.canvas, self._px
