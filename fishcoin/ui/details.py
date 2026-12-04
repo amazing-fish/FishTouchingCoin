@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from .. import APP_VERSION
 from ..domain.ledger import Ledger
 from ..domain.meter import Status
-from ..domain.schedule import is_weekend, rate_on
+from ..domain.schedule import is_weekend
 from ..domain.settings import Settings
 from . import theme
 from .windowing import present
@@ -75,7 +75,7 @@ def format_bar_label(value: float) -> str:
 
 
 class DetailsWindow:
-    W, H = 440, 446
+    W, H = 440, 430
     M = 16
     FOOTER_H = 14
 
@@ -137,17 +137,14 @@ class DetailsWindow:
         lg = s.ledger
         today_money = lg.get(today).money
 
-        # 今日卡片
-        y0, y1 = M, M + p(104)
+        # 今日卡片（不展示时薪，避免展示或截图时暴露薪资）
+        y0, y1 = M, M + p(88)
         self._card(M, y0, W - M, y1)
-        c.create_text(M + p(16), y0 + p(20), text="今日", font=f["body"], fill=theme.MUTED, anchor="w")
-        c.create_text(M + p(16), y0 + p(54), text=theme.money(today_money, 2), font=f["hero"],
+        today_label = f"今日 · 周末 ×{s.settings.weekend_multiplier:g}" if is_weekend(today) else "今日"
+        c.create_text(M + p(16), y0 + p(22), text=today_label, font=f["body"], fill=theme.MUTED, anchor="w")
+        c.create_text(M + p(16), y0 + p(58), text=theme.money(today_money, 2), font=f["hero"],
                       fill=theme.TEXT, anchor="w")
-        rate_h = rate_on(s.settings, today) * 3600
-        mult = f"（周末 ×{s.settings.weekend_multiplier:g}）" if is_weekend(today) else ""
-        c.create_text(M + p(16), y0 + p(86), text=f"时薪 {theme.money(rate_h)}/小时{mult}",
-                      font=f["small"], fill=theme.SUBTLE, anchor="w")
-        self._chip(W - M - p(16), y0 + p(20), s.status)
+        self._chip(W - M - p(16), y0 + p(22), s.status)
 
         # 统计三联
         week = lg.total(today - timedelta(days=today.weekday()), today)

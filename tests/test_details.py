@@ -80,3 +80,11 @@ def test_details_draw_includes_app_version():
     x, y, _ = ver_items[0]
     assert 0 < x < DetailsWindow.W
     assert 0 < y < DetailsWindow.H
+    assert all("时薪" not in t and "/小时" not in t for _, _, t in texts)
+
+    # 周末保留无薪资信息的倍率提示，同样不暴露时薪
+    texts.clear()
+    sat = date(2026, 4, 18)
+    win._draw(Snapshot(today=sat, status=Status.ACTIVE, settings=Settings(), ledger=lg))
+    assert any("周末 ×2" in t for _, _, t in texts)
+    assert all("时薪" not in t and "/小时" not in t for _, _, t in texts)
