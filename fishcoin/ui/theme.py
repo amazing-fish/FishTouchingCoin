@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from ..domain.meter import Status
 
 # —— 悬浮窗（深色胶囊） ——
-OVERLAY_BG = "#1B1E24"
+OVERLAY_BG = "#242830"
 OVERLAY_MUTED = "#8B93A1"
 
 # —— 窗口（浅色卡片） ——
@@ -25,7 +25,7 @@ TRACK = "#EEF0F3"
 GOLD = "#F5B301"
 
 
-OVERLAY_REST = "#9AA1AD"  # 平时的数字颜色：中性灰，不随状态变色
+OVERLAY_REST = "#C9CFD8"  # 平时的数字颜色：中性浅灰，低透明度下仍清晰且不随状态变色
 
 
 @dataclass(frozen=True)

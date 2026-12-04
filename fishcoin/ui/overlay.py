@@ -4,15 +4,15 @@ import tkinter.font as tkfont
 from collections.abc import Callable
 
 from ..domain.meter import Status
-from ..infra import windows
 from . import theme
 
 
 class Overlay:
     """置顶悬浮胶囊。
 
-    低调优先：平时只显示暗灰色数字（无 ¥、无状态文字、无描边），旁人一眼看不出是什么；
-    鼠标悬停满 3 秒才展开状态、倍率与 4 位小数，移开立即收起。左键拖动，双击详情，右键菜单。
+    低调优先：平时为极淡半透明胶囊 + 暗灰数字（无 ¥、无状态文字、无描边），旁人一眼看不出是什么；
+    鼠标停稳 0.4 秒轻微提亮给予静默触感反馈，悬停满 3 秒才展开状态、倍率与 4 位小数，移开立即收起。
+    左键拖动，双击详情，右键菜单。
     """
 
     PAD_X = 9
@@ -20,7 +20,9 @@ class Overlay:
     DOT_R = 2.5
     GAP = 6
     LABEL_GAP = 8
-    REST_ALPHA = 0.62
+    REST_ALPHA = 0.42
+    PEEK_ALPHA = 0.68
+    HOVER_PEEK_DELAY_MS = 400  # 停稳 0.4 秒微提透明度，给使用者无文字的静默响应感
     HOVER_DELAY_MS = 3000  # 悬停满 3 秒才展开，鼠标路过不会闪出信息
 
     def __init__(self, root: tk.Tk, fonts: theme.Fonts, on_menu: Callable[[int, int], None],
@@ -45,12 +47,14 @@ class Overlay:
 
         self.visible = True
         self._hover = False
+        self._peek = False
         self._state: tuple[Status, float, float] | None = None
         self._last: tuple | None = None
         self._size: tuple[int, int] | None = None
         self._right: int | None = None
         self._bottom: int | None = None
         self._drag: tuple[int, int] | None = None
+        self._peek_job: str | None = None
         self._hover_job: str | None = None
 
         self.canvas.bind("<ButtonPress-1>", self._press)
@@ -68,7 +72,16 @@ class Overlay:
         return round(v * self.k)
 
     def _decorate(self):
+        from ..infra import windows
         windows.round_corners(self.root, border=windows.BORDER_NONE)
+
+    def _target_alpha(self) -> float:
+        if self._hover:
+            return 1.0
+        return self.PEEK_ALPHA if self._peek else self.REST_ALPHA
+
+    def _apply_alpha(self):
+        self.root.attributes("-alpha", self._target_alpha())
 
     # —— 渲染 ——
 
@@ -108,12 +121,13 @@ class Overlay:
         self.canvas.itemconfigure(self.amount, text=text, fill=color)
 
         self._resize(w, h)
-        self.root.attributes("-alpha", 1.0 if self._hover else self.REST_ALPHA)
+        self._apply_alpha()
 
     def _resize(self, w: int, h: int):
         if self._size == (w, h):
             return
         if self._right is None:
+            from ..infra import windows
             left, top, right, bottom = windows.work_area_at(0, 0)
             self._right, self._bottom = right - self._px(12), bottom - self._px(12)
         self._size = (w, h)
@@ -122,21 +136,38 @@ class Overlay:
 
     def _on_enter(self, e):
         self._cancel_hover()
+        self._peek_job = self.root.after(self.HOVER_PEEK_DELAY_MS, self._peek_elapsed)
         self._hover_job = self.root.after(self.HOVER_DELAY_MS, self._hover_elapsed)
 
     def _on_leave(self, e):
         self._cancel_hover()
+        self._set_peek(False)
         self._set_hover(False)
+
+    def _peek_elapsed(self):
+        self._peek_job = None
+        if not self.dragging and not self._hover:
+            self._set_peek(True)
 
     def _hover_elapsed(self):
         self._hover_job = None
         if not self.dragging:
+            self._peek = False
             self._set_hover(True)
 
     def _cancel_hover(self):
+        if self._peek_job is not None:
+            self.root.after_cancel(self._peek_job)
+            self._peek_job = None
         if self._hover_job is not None:
             self.root.after_cancel(self._hover_job)
             self._hover_job = None
+
+    def _set_peek(self, peek: bool):
+        if peek != self._peek:
+            self._peek = peek
+            if not self._hover:
+                self._apply_alpha()
 
     def _set_hover(self, hover: bool):
         if hover != self._hover:
@@ -147,6 +178,7 @@ class Overlay:
 
     def _press(self, e):
         self._cancel_hover()  # 拖动中不展开，避免宽度变化导致跳动
+        self._set_peek(False)
         self._drag = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
 
     def _motion(self, e):
@@ -176,6 +208,9 @@ class Overlay:
 
     def hide(self):
         self.visible = False
+        self._cancel_hover()
+        self._set_peek(False)
+        self._set_hover(False)
         self.root.withdraw()
 
     def _on_unmap(self, e):

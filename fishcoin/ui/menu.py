@@ -3,7 +3,6 @@ import tkinter.font as tkfont
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..infra import windows
 from . import theme
 
 
@@ -26,16 +25,16 @@ class PopupMenu:
     失焦或按 Esc 即关闭；点击菜单项先关闭再执行动作。
     """
 
-    WIDTH = 188
-    ROW_H = 32
-    PAD = 5
+    WIDTH = 136
+    ROW_H = 24
+    PAD = 4
 
     def __init__(self, root: tk.Tk, fonts: theme.Fonts):
         self.root = root
         self.k = theme.scale(root)
-        self.font = tkfont.Font(root=root, family=fonts.ui, size=9)
-        self.hint_font = tkfont.Font(root=root, family=fonts.ui, size=8)
-        self.check_font = tkfont.Font(root=root, family="Segoe UI Symbol", size=9)
+        self.font = tkfont.Font(root=root, family=fonts.ui, size=8)
+        self.hint_font = tkfont.Font(root=root, family=fonts.ui, size=7)
+        self.check_font = tkfont.Font(root=root, family="Segoe UI Symbol", size=8)
         self.win: tk.Toplevel | None = None
 
     @property
@@ -46,6 +45,7 @@ class PopupMenu:
         return round(v * self.k)
 
     def open(self, x: int, y: int, items: list[MenuItem]):
+        from ..infra import windows
         self.close()
         win = self.win = tk.Toplevel(self.root, bg=theme.CARD)
         win.overrideredirect(True)
@@ -55,7 +55,7 @@ class PopupMenu:
         body.pack(fill="both", expand=True)
         for item in items:
             if item.action is None:
-                tk.Frame(body, bg=theme.BORDER, height=1).pack(fill="x", padx=self._px(8), pady=self._px(4))
+                tk.Frame(body, bg=theme.BORDER, height=1).pack(fill="x", padx=self._px(6), pady=self._px(3))
             else:
                 self._row(body, item)
 
@@ -81,13 +81,13 @@ class PopupMenu:
 
         check = tk.Label(row, text="✓" if item.checked else "", width=2, font=self.check_font,
                          bg=theme.CARD, fg=theme.ACCENT)
-        check.pack(side="left", padx=(self._px(4), 0))
+        check.pack(side="left", padx=(self._px(2), 0))
         label = tk.Label(row, text=item.label, font=self.font, bg=theme.CARD, fg=fg, anchor="w")
         label.pack(side="left", fill="x", expand=True)
         parts = [row, check, label]
         if item.hint:
             hint = tk.Label(row, text=item.hint, font=self.hint_font, bg=theme.CARD, fg=theme.SUBTLE)
-            hint.pack(side="right", padx=(0, self._px(10)))
+            hint.pack(side="right", padx=(0, self._px(8)))
             parts.append(hint)
 
         def paint(bg: str):
